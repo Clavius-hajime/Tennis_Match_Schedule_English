@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tennis Match Schedule</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="shortcut icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" href="favicon.png">
+  <link rel="manifest" href="site.webmanifest">
+  <meta name="theme-color" content="#2463eb">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f6f7f9;
+      color: #202124;
+    }
+    .wrap {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 20px 14px 40px;
+    }
+    h1 {
+      margin: 0 0 18px;
+      font-size: 28px;
+      text-align: center;
+    }
+    .panel {
+      background: #fff;
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 2px 12px rgba(0,0,0,.06);
+      margin-bottom: 16px;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    input[type="number"] {
+      width: 100%;
+      font-size: 18px;
+      padding: 10px 12px;
+      border: 1px solid #d6d9de;
+      border-radius: 10px;
+      background: #fff;
+    }
+    button {
+      width: 100%;
+      margin-top: 14px;
+      padding: 12px 16px;
+      border: 0;
+      border-radius: 10px;
+      background: #2463eb;
+      color: white;
+      font-size: 17px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    button:active { transform: translateY(1px); }
+    .note {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #68707a;
+      line-height: 1.45;
+    }
+    .round {
+      background: #fff;
+      border-radius: 14px;
+      padding: 14px 16px;
+      margin: 10px 0;
+      box-shadow: 0 2px 10px rgba(0,0,0,.05);
+    }
+    .round-title {
+      font-weight: 800;
+      margin-bottom: 10px;
+      font-size: 15px;
+      color: #4a4f57;
+    }
+    .match {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 0;
+      border-top: 1px solid #eef0f2;
+      font-size: 20px;
+      line-height: 1.35;
+    }
+    .match:first-of-type { border-top: 0; }
+    .match input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      flex: 0 0 auto;
+    }
+    .court {
+      min-width: 68px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #68707a;
+    }
+    .pairing {
+      font-variant-numeric: tabular-nums;
+      word-spacing: 6px;
+    }
+    .vs {
+      display: inline-block;
+      font-weight: 900;
+      margin: 0 14px;
+      letter-spacing: .4px;
+    }
+    .done .pairing, .done .court {
+      opacity: .35;
+      text-decoration: line-through;
+    }
+    .error {
+      color: #b3261e;
+      font-weight: 700;
+      margin-top: 10px;
+    }
+    @media (max-width: 600px) {
+      .controls { grid-template-columns: 1fr; }
+      h1 { font-size: 24px; }
+      .match { font-size: 18px; }
+      .vs { margin: 0 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🎾 Tennis Match Schedule</h1>
+
+    <div class="panel">
+      <div class="controls">
+        <div>
+          <label for="players">Number of Players</label>
+          <input id="players" type="number" min="4" value="8">
+        </div>
+        <div>
+          <label for="courts">Number of Courts</label>
+          <input id="courts" type="number" min="1" value="1">
+        </div>
+        <div>
+          <label for="rounds">Number of Rounds</label>
+          <input id="rounds" type="number" min="1" value="12">
+        </div>
+      </div>
+      <button id="generate">Generate Schedule</button>
+      <div class="note">
+        Round 1 starts simply (1 2 VS 3 4, 5 6 VS 7 8, ...). From Round 2 onward,
+        the schedule prioritizes partners who have not played together yet and also reduces repeated opponents.
+      </div>
+      <div id="error" class="error"></div>
+    </div>
+
+    <div id="schedule"></div>
+  </div>
+
+  <script>
+    function makeMatrix(n) {
+      return Array.from({ length: n }, () => Array(n).fill(0));
+    }
+
+    function combinations4(arr) {
+      const out = [];
+      for (let i = 0; i < arr.length - 3; i++) {
+        for (let j = i + 1; j < arr.length - 2; j++) {
+          for (let k = j + 1; k < arr.length - 1; k++) {
+            for (let l = k + 1; l < arr.length; l++) {
+              out.push([arr[i], arr[j], arr[k], arr[l]]);
+            }
+          }
+        }
+      }
+      return out;
+    }
+
+    function splitsOfFour(g) {
+      const [a,b,c,d] = g;
+      return [
+        [[a,b],[c,d]],
+        [[a,c],[b,d]],
+        [[a,d],[b,c]]
+      ];
+    }
+
+    function pairScore(match, partnerCount, opponentCount) {
+      const [[a,b],[c,d]] = match;
+
+      const partnerPenalty =
+        partnerCount[a][b] + partnerCount[c][d];
+
+      const opponentPenalty =
+        opponentCount[a][c] + opponentCount[a][d] +
+        opponentCount[b][c] + opponentCount[b][d];
+
+      // Repeating the same partner is strongly discouraged.
+      return partnerPenalty * 1000 + opponentPenalty * 20;
+    }
+
+    function updateCounts(match, partnerCount, opponentCount, playCount, lastPlayed, roundIndex) {
+      const [[a,b],[c,d]] = match;
+
+      partnerCount[a][b]++; partnerCount[b][a]++;
+      partnerCount[c][d]++; partnerCount[d][c]++;
+
+      const opponents = [[a,c],[a,d],[b,c],[b,d]];
+      for (const [x,y] of opponents) {
+        opponentCount[x][y]++;
+        opponentCount[y][x]++;
+      }
+
+      for (const p of [a,b,c,d]) {
+        playCount[p]++;
+        lastPlayed[p] = roundIndex;
+      }
+    }
+
+    function buildBalancedRound(n, courtsThisRound, partnerCount, opponentCount, playCount, lastPlayed, roundIndex) {
+      let remaining = Array.from({length:n}, (_,i) => i);
+      const matches = [];
+
+      for (let court = 0; court < courtsThisRound; court++) {
+        const minPlay = Math.min(...remaining.map(p => playCount[p]));
+        let best = null;
+        let bestScore = Infinity;
+        let bestKey = "";
+
+        const groups = combinations4(remaining);
+
+        for (const group of groups) {
+          for (const split of splitsOfFour(group)) {
+            const [[a,b],[c,d]] = split;
+
+            // Playing-time fairness is the first priority.
+            const fairnessPenalty =
+              group.reduce((sum, p) => sum + (playCount[p] - minPlay) * 5000, 0);
+
+            // Then strongly prefer people who have never partnered before.
+            const partnerPenalty =
+              (partnerCount[a][b] + partnerCount[c][d]) * 1000;
+
+            // Repeated opponents are also discouraged, but less strongly.
+            const opponentPenalty =
+              (opponentCount[a][c] + opponentCount[a][d] +
+               opponentCount[b][c] + opponentCount[b][d]) * 30;
+
+            // Small tie-break: prefer players who have waited longer.
+            const waitingTieBreak =
+              group.reduce((sum, p) => sum + lastPlayed[p], 0) * 0.01;
+
+            const score =
+              fairnessPenalty + partnerPenalty + opponentPenalty + waitingTieBreak;
+
+            const key = split.flat().map(x => String(x + 1).padStart(3, "0")).join("-");
+
+            if (score < bestScore || (score === bestScore && (!best || key < bestKey))) {
+              bestScore = score;
+              best = split;
+              bestKey = key;
+            }
+          }
+        }
+
+        if (!best) break;
+
+        matches.push(best);
+        updateCounts(best, partnerCount, opponentCount, playCount, lastPlayed, roundIndex);
+
+        const used = new Set(best.flat());
+        remaining = remaining.filter(p => !used.has(p));
+      }
+
+      return matches;
+    }
+
+    function generateSchedule(n, requestedCourts, rounds) {
+      const courts = Math.min(requestedCourts, Math.floor(n / 4));
+
+      const partnerCount = makeMatrix(n);
+      const opponentCount = makeMatrix(n);
+      const playCount = Array(n).fill(0);
+      const lastPlayed = Array(n).fill(-999);
+
+      const schedule = [];
+
+      for (let r = 0; r < rounds; r++) {
+        const matches = [];
+
+        if (r === 0) {
+          // Keep the first round intentionally simple.
+          for (let c = 0; c < courts; c++) {
+            const base = c * 4;
+            const match = [[base, base + 1], [base + 2, base + 3]];
+            matches.push(match);
+            updateCounts(match, partnerCount, opponentCount, playCount, lastPlayed, r);
+          }
+        } else {
+          matches.push(...buildBalancedRound(
+            n, courts, partnerCount, opponentCount, playCount, lastPlayed, r
+          ));
+        }
+
+        schedule.push(matches);
+      }
+
+      return schedule;
+    }
+
+    function render(schedule, requestedCourts) {
+      const container = document.getElementById("schedule");
+      container.innerHTML = "";
+
+      schedule.forEach((matches, r) => {
+        const round = document.createElement("div");
+        round.className = "round";
+
+        const title = document.createElement("div");
+        title.className = "round-title";
+        title.textContent = `Round ${r + 1}`;
+        round.appendChild(title);
+
+        matches.forEach((match, c) => {
+          const row = document.createElement("label");
+          row.className = "match";
+
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.addEventListener("change", () => {
+            row.classList.toggle("done", cb.checked);
+          });
+
+          row.appendChild(cb);
+
+          if (requestedCourts > 1) {
+            const court = document.createElement("span");
+            court.className = "court";
+            court.textContent = `Court ${c + 1}`;
+            row.appendChild(court);
+          }
+
+          const pairing = document.createElement("span");
+          pairing.className = "pairing";
+
+          const [p1,p2] = match[0].map(x => x + 1);
+          const [p3,p4] = match[1].map(x => x + 1);
+
+          pairing.innerHTML =
+            `${p1} ${p2}<span class="vs">VS</span>${p3} ${p4}`;
+
+          row.appendChild(pairing);
+          round.appendChild(row);
+        });
+
+        container.appendChild(round);
+      });
+    }
+
+    document.getElementById("generate").addEventListener("click", () => {
+      const n = parseInt(document.getElementById("players").value, 10);
+      const courts = parseInt(document.getElementById("courts").value, 10);
+      const rounds = parseInt(document.getElementById("rounds").value, 10);
+      const error = document.getElementById("error");
+      error.textContent = "";
+
+      if (!Number.isFinite(n) || n < 4) {
+        error.textContent = "Please enter at least 4 players.";
+        return;
+      }
+      if (!Number.isFinite(courts) || courts < 1) {
+        error.textContent = "Please enter at least 1 court.";
+        return;
+      }
+      if (!Number.isFinite(rounds) || rounds < 1) {
+        error.textContent = "Please enter at least 1 round.";
+        return;
+      }
+      if (Math.floor(n / 4) < 1) {
+        error.textContent = "At least 4 players are required.";
+        return;
+      }
+
+      const schedule = generateSchedule(n, courts, rounds);
+      render(schedule, courts);
+    });
+
+    // Show an initial schedule immediately.
+    document.getElementById("generate").click();
+  </script>
+</body>
+</html>
